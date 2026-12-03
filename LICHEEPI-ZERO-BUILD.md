@@ -155,6 +155,13 @@ ssh root@<IP>
 
 以太网口位于 LicheePi Zero Dock（RJ45）；`boot.cmd` 固定加载 `sun8i-v3s-licheepi-zero-dock.dtb`，其中 EMAC 已启用。基础板没有 RJ45，需要 Dock 或自行引出 PHY。
 
+## 预装工具
+
+- `i2c-tools`：`i2cdetect`、`i2cget`、`i2cset`、`i2cdump`、`i2ctransfer`（内核已内建 `I2C_MV64XXX` 与 `I2C_CHARDEV`）
+- `libgpiod` 及命令行工具：`gpiodetect`、`gpioinfo`、`gpioget`、`gpioset`、`gpiomon`
+- `ntp`：`ntpd` 与 `/etc/init.d/S49ntp`，默认使用 `pool.ntp.org` 服务器
+- `vim`（含 runtime）与 `nano`
+
 ## 首次启动自动扩容 rootfs
 
 镜像按 60 MiB 制作。首次启动时 `/etc/init.d/S10growroot` 会把根分区和文件系统扩展到整张 SD 卡：
