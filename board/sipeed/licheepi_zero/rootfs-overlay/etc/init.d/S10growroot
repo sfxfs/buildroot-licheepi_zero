@@ -1,0 +1,51 @@
+#!/bin/sh
+#
+# Grow the root partition and filesystem to fill the SD card on first boot.
+# Keeps a marker so the resize is only attempted once.
+#
+
+MARKER=/etc/.rootfs-grown
+
+[ -e "$MARKER" ] && exit 0
+
+root_part=$(awk '$2 == "/" { print $1; exit }' /proc/mounts)
+[ "$root_part" = "/dev/root" ] && \
+	root_part=$(sed -n 's/^.*root=\([^ ]*\).*$/\1/p' /proc/cmdline)
+
+case "$root_part" in
+	/dev/mmcblk*p[0-9]*) ;;
+	*)
+		echo "growroot: root device '$root_part' is not an SD partition, skipping"
+		exit 0
+		;;
+esac
+
+root_disk=${root_part%p[0-9]*}
+part_num=${root_part##*p}
+
+echo "growroot: growing partition $part_num on $root_disk to fill the SD card"
+
+# Extend the last partition to the end of the device in the on-disk table.
+# --no-reread keeps sfdisk from failing on the mounted root partition; the
+# kernel is told about the new size by partx below.
+if ! printf ', +\n' | sfdisk --no-reread -N "$part_num" "$root_disk"; then
+	echo "growroot: failed to update the partition table"
+	exit 1
+fi
+
+# Update the in-kernel partition table. partx resizes a busy (mounted)
+# partition instead of failing to delete and re-add it.
+if ! partx -u "$root_disk"; then
+	echo "growroot: failed to update the kernel partition table"
+	exit 1
+fi
+
+# Online ext4 growth; resize2fs is a no-op if the filesystem already fills
+# the partition.
+if ! resize2fs "$root_part"; then
+	echo "growroot: failed to resize the root filesystem"
+	exit 1
+fi
+
+touch "$MARKER"
+exit 0

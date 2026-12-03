@@ -155,11 +155,25 @@ ssh root@<IP>
 
 以太网口位于 LicheePi Zero Dock（RJ45）；`boot.cmd` 固定加载 `sun8i-v3s-licheepi-zero-dock.dtb`，其中 EMAC 已启用。基础板没有 RJ45，需要 Dock 或自行引出 PHY。
 
+## 首次启动自动扩容 rootfs
+
+镜像按 60 MiB 制作。首次启动时 `/etc/init.d/S10growroot` 会把根分区和文件系统扩展到整张 SD 卡：
+
+1. `sfdisk --no-reread -N 2 /dev/mmcblk0` 把分区 2 扩到卡尾（只改分区表）；
+2. `partx -u /dev/mmcblk0` 通过 BLKPG 通知内核新大小（内核支持对已挂载分区执行 resize）；
+3. `resize2fs /dev/mmcblk0p2` 在线扩容 ext4；
+4. 成功后写入 `/etc/.rootfs-grown`，后续启动直接跳过。
+
+脚本位于 `board/sipeed/licheepi_zero/rootfs-overlay/etc/init.d/S10growroot`，通过 `BR2_ROOTFS_OVERLAY` 注入。只处理 SD 卡上的根分区（`/dev/mmcblk*pN`），其他根设备会跳过；重新烧录镜像后会再次执行。
+
+依赖：内核 `CONFIG_EXT4_FS` 与 `BLKPG_RESIZE_PARTITION`（Linux 3.6+），用户态 `sfdisk`、`partx`、`resize2fs`（已启用）。
+
 ## 配置说明
 
 - `configs/sipeed_licheepi_zero_defconfig`：板级配置，包含内部工具链、latest 内核/U-Boot、USB gadget、Dropbear、DHCP、root 密码（明文，仅开发板使用）。
 - `board/sipeed/licheepi_zero/linux-gadget.config`：内核 fragment，启用 `CONFIG_USB_G_SERIAL`（CDC ACM）。
 - `board/sipeed/licheepi_zero/post-build.sh`：向 `/etc/inittab` 追加 `ttyGS0` getty。
+- `board/sipeed/licheepi_zero/rootfs-overlay/`：首次启动自动扩容脚本 `S10growroot`。
 - 无 board patch 目录；内核/U-Boot 哈希来自 `linux/<版本>/`、`package/linux-headers/<版本>/` 与 `boot/uboot/uboot.hash`，`BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` 仍然生效。
 
 ## 常见问题
