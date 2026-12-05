@@ -1,8 +1,8 @@
 #!/bin/sh
 #
-# Create a USB composite gadget with CDC ECM (usb0) and CDC ACM (ttyGS0),
-# so a single Micro-USB cable provides both a network interface and a
-# serial console.
+# Create a USB composite gadget with a CDC ACM serial port (ttyGS0) and a
+# read-only mass storage disk backed by the SD card, so the host can browse
+# the root filesystem while the board keeps running from it.
 #
 
 GADGET=/sys/kernel/config/usb_gadget/licheepi
@@ -21,6 +21,23 @@ if ! grep -qs " $CONFIGFS configfs " /proc/mounts; then
 	fi
 fi
 
+# Export the whole SD card read-only: the host sees the boot (FAT) and
+# rootfs (ext4) partitions. The root device may be shown as /dev/root by
+# the kernel, so fall back to the root= argument.
+root_part=$(awk '$2 == "/" { print $1; exit }' /proc/mounts)
+[ "$root_part" = "/dev/root" ] && \
+	root_part=$(sed -n 's/^.*root=\([^ ]*\).*$/\1/p' /proc/cmdline)
+
+backing=""
+case "$root_part" in
+	/dev/mmcblk*p[0-9]*)
+		backing=${root_part%p[0-9]*}
+		;;
+esac
+if [ -z "$backing" ]; then
+	echo "usbgadget: root '$root_part' is not an SD partition, disk disabled"
+fi
+
 mkdir -p "$GADGET" || exit 1
 cd "$GADGET" || exit 1
 
@@ -35,20 +52,30 @@ echo "LicheePi Zero" > strings/0x409/product
 echo "licheepi-zero" > strings/0x409/serialnumber
 
 mkdir -p configs/c.1/strings/0x409
-echo "CDC ECM + CDC ACM" > configs/c.1/strings/0x409/configuration
+echo "CDC ACM + Mass Storage" > configs/c.1/strings/0x409/configuration
 echo 250 > configs/c.1/MaxPower
-
-mkdir -p functions/ecm.usb0 || exit 1
-# Stable locally administered MAC addresses: dev_addr is the board side,
-# host_addr the host side.
-echo 02:00:00:00:00:01 > functions/ecm.usb0/dev_addr
-echo 02:00:00:00:00:02 > functions/ecm.usb0/host_addr
-echo usb0 > functions/ecm.usb0/ifname
 
 mkdir -p functions/acm.usb0 || exit 1
 
-ln -s functions/ecm.usb0 configs/c.1/ || exit 1
+if [ -n "$backing" ]; then
+	mkdir -p functions/mass_storage.0 || exit 1
+	# The LUN must be marked read-only before the backing file is opened:
+	# fsg_store_ro() refuses changes while the LUN is open.
+	if echo 1 > functions/mass_storage.0/lun.0/ro &&
+	   echo 1 > functions/mass_storage.0/lun.0/removable &&
+	   echo "$backing" > functions/mass_storage.0/lun.0/file; then
+		:
+	else
+		echo "usbgadget: cannot export $backing read-only, disk disabled"
+		rmdir functions/mass_storage.0 2>/dev/null
+		backing=""
+	fi
+fi
+
 ln -s functions/acm.usb0 configs/c.1/ || exit 1
+if [ -n "$backing" ]; then
+	ln -s functions/mass_storage.0 configs/c.1/ || exit 1
+fi
 
 udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
 if [ -z "$udc" ]; then
@@ -61,5 +88,5 @@ if ! echo "$udc" > UDC; then
 	exit 1
 fi
 
-echo "usbgadget: bound to $udc (usb0 + ttyGS0)"
+echo "usbgadget: bound to $udc (ttyGS0${backing:+, disk $backing ro})"
 exit 0

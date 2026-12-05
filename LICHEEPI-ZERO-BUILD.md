@@ -127,21 +127,20 @@ sudo dd if=output-licheepi/images/sdcard.img of=/dev/rdiskN bs=4m
 
 ## 首次启动与登录
 
-### USB 复合设备（串口 + 网卡）
+### USB 复合设备（串口 + 只读磁盘）
 
-用 Micro-USB **数据线** 将板子的 OTG 口接到主机（该口同时供电）。`S11usbgadget` 通过 configfs 创建一个复合 gadget，主机侧同时出现：
+用 Micro-USB **数据线** 将板子的 OTG 口接到主机（该口同时供电）。`S11usbgadget` 通过 configfs 创建复合 gadget，主机侧同时出现：
 
 - CDC ACM 串口：
   - Linux：`/dev/ttyACM0`，`picocom -b 115200 /dev/ttyACM0`
   - macOS：`/dev/cu.usbmodem*`，`screen /dev/cu.usbmodem* 115200`
   - Windows：设备管理器中的 COM 口
-- CDC ECM 网卡（板子侧为 `usb0`，固定 MAC）：
-  - macOS：系统设置 → 通用 → 共享 → 互联网共享，从 Wi-Fi/以太网共享到 “USB 10/100 LAN”
-  - Linux：用 NetworkManager 把该有线连接设为 “Shared to other computers”，或 `nmcli` 设置 `ipv4.method shared`
-  - 板子启动时对 `usb0` 自动运行 DHCP 客户端；主机共享开启后，在串口控制台执行 `ip addr show usb0` 获取地址，然后 `ssh root@<IP>`
-  - Windows 原生不保证支持 CDC ECM；需要 RNDIS 或第三方驱动：把内核配置换成 `CONFIG_USB_CONFIGFS_RNDIS=y`，脚本中的 `ecm.usb0` 改为 `rndis.usb0`
+- 只读 USB 磁盘：整张 SD 卡的只读视图（p1 FAT boot，p2 ext4 rootfs），主机无法写入板子的卡。
+  - Linux：`mount -o ro,noload /dev/sdX2 /mnt`（先用 `lsblk` 确认设备）
+  - macOS：p1 可直接挂载；p2 需要 macFUSE + ext4fuse；Windows 需要 ext4 驱动
+  - 导出的是运行中的根文件系统，读到的内容可能不是瞬时一致；需要可靠文件读取时优先用 SSH/SCP
 
-当前配置是主机给板子提供 DHCP/网络；若要让板子给主机共享网络，需要在板子上另配 DHCP 服务器与 NAT，默认未启用。
+V3s OTG 只有 4 个 IN 端点：ACM 占 2 个，mass storage 占 1 个；再加 ECM/RNDIS 需要 2 个，总数超过 4。因此网络不走 USB，继续走以太网（见上一节）。
 
 登录用户 `root`，密码 `licheepi`。USB gadget 不是内核 console，U-Boot/内核启动日志仍走 UART（`ttyS0`，115200 8N1），登录后可用 `dmesg` 查看。
 
@@ -186,8 +185,8 @@ ssh root@<IP>
 ## 配置说明
 
 - `configs/sipeed_licheepi_zero_defconfig`：板级配置，包含内部工具链、latest 内核/U-Boot、USB gadget、Dropbear、DHCP、root 密码（明文，仅开发板使用）。
-- `board/sipeed/licheepi_zero/linux-gadget.config`：内核 fragment，启用 USB configfs composite（CDC ECM + CDC ACM）。
-- `board/sipeed/licheepi_zero/post-build.sh`：追加 `ttyGS0` getty 与 `usb0` DHCP 配置。
+- `board/sipeed/licheepi_zero/linux-gadget.config`：内核 fragment，启用 USB configfs composite（CDC ACM + 只读 mass storage）。
+- `board/sipeed/licheepi_zero/post-build.sh`：向 `/etc/inittab` 追加 `ttyGS0` getty。
 - `board/sipeed/licheepi_zero/rootfs-overlay/`：首次启动自动扩容（`S10growroot`）与 USB 复合 gadget（`S11usbgadget`）脚本。
 - 无 board patch 目录；内核/U-Boot 哈希来自 `linux/<版本>/`、`package/linux-headers/<版本>/` 与 `boot/uboot/uboot.hash`，`BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` 仍然生效。
 
