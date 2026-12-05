@@ -1,0 +1,45 @@
+#!/bin/sh
+#
+# Start the ksmbd SMB3 server on the USB NCM interface.
+#
+
+DAEMON=ksmbd.mountd
+CONF=/etc/ksmbd/ksmbd.conf
+PWDDB=/etc/ksmbd/ksmbdpwd.db
+
+start() {
+	mkdir -p /run /etc/ksmbd
+	if [ ! -s "$PWDDB" ]; then
+		/usr/sbin/ksmbd.adduser -a -p licheepi root >/dev/null 2>&1 || \
+			echo "ksmbd: failed to create the root user"
+	fi
+	printf "Starting %s: " "$DAEMON"
+	start-stop-daemon -S -q -x /usr/sbin/ksmbd.mountd -- -C "$CONF" -P "$PWDDB"
+	status=$?
+	[ "$status" -eq 0 ] && echo "OK" || echo "FAIL"
+	return "$status"
+}
+
+stop() {
+	printf "Stopping %s: " "$DAEMON"
+	/usr/sbin/ksmbd.control --shutdown >/dev/null 2>&1
+	status=$?
+	[ "$status" -eq 0 ] && echo "OK" || echo "FAIL"
+	return "$status"
+}
+
+restart() {
+	stop
+	sleep 1
+	start
+}
+
+case "$1" in
+	start|stop|restart)
+		"$1"
+		;;
+	*)
+		echo "Usage: $0 {start|stop|restart}"
+		exit 1
+		;;
+esac

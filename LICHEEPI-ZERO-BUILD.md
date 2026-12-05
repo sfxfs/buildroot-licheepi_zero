@@ -127,20 +127,26 @@ sudo dd if=output-licheepi/images/sdcard.img of=/dev/rdiskN bs=4m
 
 ## 首次启动与登录
 
-### USB 复合设备（串口 + 只读磁盘）
+### USB 复合设备（串口 + 网卡 + SMB 文件访问）
 
-用 Micro-USB **数据线** 将板子的 OTG 口接到主机（该口同时供电）。`S11usbgadget` 通过 configfs 创建复合 gadget，主机侧同时出现：
+用 Micro-USB **数据线** 将板子的 OTG 口接到主机（该口同时供电）。`S11usbgadget` 通过 configfs 创建 CDC NCM + CDC ACM 复合 gadget：
 
 - CDC ACM 串口：
   - Linux：`/dev/ttyACM0`，`picocom -b 115200 /dev/ttyACM0`
   - macOS：`/dev/cu.usbmodem*`，`screen /dev/cu.usbmodem* 115200`
   - Windows：设备管理器中的 COM 口
-- 只读 USB 磁盘：整张 SD 卡的只读视图（p1 FAT boot，p2 ext4 rootfs），主机无法写入板子的卡。
-  - Linux：`mount -o ro,noload /dev/sdX2 /mnt`（先用 `lsblk` 确认设备）
-  - macOS：p1 可直接挂载；p2 需要 macFUSE + ext4fuse；Windows 需要 ext4 驱动
-  - 导出的是运行中的根文件系统，读到的内容可能不是瞬时一致；需要可靠文件读取时优先用 SSH/SCP
+- CDC NCM 网卡（`usb0`）：板子固定 `192.168.7.2/24`，`dnsmasq` 给主机分配 `192.168.7.100-199`；不提供网关/DNS，主机保留原来的互联网连接
+- `ksmbd` 在 `usb0` 上把根文件系统共享为 `rootfs`，可读写
 
-V3s OTG 只有 4 个 IN 端点：ACM 占 2 个，mass storage 占 1 个；再加 ECM/RNDIS 需要 2 个，总数超过 4。因此网络不走 USB，继续走以太网（见上一节）。
+主机访问（用户名 `root`，密码 `licheepi`）：
+
+- macOS：Finder → 前往 → 连接服务器 → `smb://192.168.7.2/rootfs`
+- Windows 11：资源管理器 → `\\192.168.7.2\rootfs`（Windows 11 自带 CDC NCM 驱动；Windows 10 无内置 NCM，需安装 Microsoft NCM 驱动，或改用板子的以太网口）
+- Linux：文件管理器打开 `smb://192.168.7.2/rootfs`，或 `smbclient //192.168.7.2/rootfs -U root`
+
+SMB 密码与系统 root 密码独立（当前都设为 `licheepi`，可在板子上用 `ksmbd.adduser -u -p <新密码> root` 修改）。共享以 root 读写，能直接修改根文件系统，仅建议在受控的 USB 直连环境使用。若要通过以太网访问 SMB，把 `/etc/ksmbd/ksmbd.conf` 的 `interfaces` 改为 `usb0 eth0` 并重启 `ksmbd`。
+
+端点预算：NCM 2 IN + 1 OUT，ACM 2 IN + 1 OUT，合计 4 IN + 2 OUT，正好在 V3s 的 4 IN + 4 OUT 内。
 
 登录用户 `root`，密码 `licheepi`。USB gadget 不是内核 console，U-Boot/内核启动日志仍走 UART（`ttyS0`，115200 8N1），登录后可用 `dmesg` 查看。
 
@@ -184,10 +190,10 @@ ssh root@<IP>
 
 ## 配置说明
 
-- `configs/sipeed_licheepi_zero_defconfig`：板级配置，包含内部工具链、latest 内核/U-Boot、USB gadget、Dropbear、DHCP、root 密码（明文，仅开发板使用）。
-- `board/sipeed/licheepi_zero/linux-gadget.config`：内核 fragment，启用 USB configfs composite（CDC ACM + 只读 mass storage）。
-- `board/sipeed/licheepi_zero/post-build.sh`：向 `/etc/inittab` 追加 `ttyGS0` getty。
-- `board/sipeed/licheepi_zero/rootfs-overlay/`：首次启动自动扩容（`S10growroot`）与 USB 复合 gadget（`S11usbgadget`）脚本。
+- `configs/sipeed_licheepi_zero_defconfig`：板级配置，包含内部工具链、latest 内核/U-Boot、USB gadget、Dropbear、SMB/DHCP 服务、root 密码（明文，仅开发板使用）。
+- `board/sipeed/licheepi_zero/linux-gadget.config`：内核 fragment，启用 USB configfs composite（CDC NCM + CDC ACM）与 ksmbd SMB3 server。
+- `board/sipeed/licheepi_zero/post-build.sh`：向 `/etc/inittab` 追加 `ttyGS0` getty，并给 `usb0` 配置静态地址。
+- `board/sipeed/licheepi_zero/rootfs-overlay/`：首次启动扩容、USB gadget、ksmbd 配置/启动脚本与 `usb0` DHCP 配置。
 - 无 board patch 目录；内核/U-Boot 哈希来自 `linux/<版本>/`、`package/linux-headers/<版本>/` 与 `boot/uboot/uboot.hash`，`BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` 仍然生效。
 
 ## 常见问题
