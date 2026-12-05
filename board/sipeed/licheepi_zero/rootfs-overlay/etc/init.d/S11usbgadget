@@ -1,0 +1,65 @@
+#!/bin/sh
+#
+# Create a USB composite gadget with CDC ECM (usb0) and CDC ACM (ttyGS0),
+# so a single Micro-USB cable provides both a network interface and a
+# serial console.
+#
+
+GADGET=/sys/kernel/config/usb_gadget/licheepi
+CONFIGFS=/sys/kernel/config
+
+if [ -e "$GADGET" ]; then
+	echo "usbgadget: $GADGET already exists"
+	exit 0
+fi
+
+if ! grep -qs " $CONFIGFS configfs " /proc/mounts; then
+	mkdir -p "$CONFIGFS"
+	if ! mount -t configfs configfs "$CONFIGFS"; then
+		echo "usbgadget: cannot mount configfs"
+		exit 1
+	fi
+fi
+
+mkdir -p "$GADGET" || exit 1
+cd "$GADGET" || exit 1
+
+echo 0x1d6b > idVendor
+echo 0x0104 > idProduct
+echo 0x0100 > bcdDevice
+echo 0x0200 > bcdUSB
+
+mkdir -p strings/0x409
+echo "Sipeed" > strings/0x409/manufacturer
+echo "LicheePi Zero" > strings/0x409/product
+echo "licheepi-zero" > strings/0x409/serialnumber
+
+mkdir -p configs/c.1/strings/0x409
+echo "CDC ECM + CDC ACM" > configs/c.1/strings/0x409/configuration
+echo 250 > configs/c.1/MaxPower
+
+mkdir -p functions/ecm.usb0 || exit 1
+# Stable locally administered MAC addresses: dev_addr is the board side,
+# host_addr the host side.
+echo 02:00:00:00:00:01 > functions/ecm.usb0/dev_addr
+echo 02:00:00:00:00:02 > functions/ecm.usb0/host_addr
+echo usb0 > functions/ecm.usb0/ifname
+
+mkdir -p functions/acm.usb0 || exit 1
+
+ln -s functions/ecm.usb0 configs/c.1/ || exit 1
+ln -s functions/acm.usb0 configs/c.1/ || exit 1
+
+udc=$(ls /sys/class/udc 2>/dev/null | head -n 1)
+if [ -z "$udc" ]; then
+	echo "usbgadget: no USB device controller found"
+	exit 1
+fi
+
+if ! echo "$udc" > UDC; then
+	echo "usbgadget: failed to bind to $udc"
+	exit 1
+fi
+
+echo "usbgadget: bound to $udc (usb0 + ttyGS0)"
+exit 0
