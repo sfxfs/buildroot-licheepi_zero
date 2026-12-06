@@ -108,9 +108,9 @@ docker exec -it licheepi-build bash -c '
 | `sdcard.img` | 完整 SD 卡镜像，直接烧录 |
 | `u-boot-sunxi-with-spl.bin` | U-Boot + SPL（eGON 头） |
 | `zImage` | 内核 |
-| `sun8i-v3s-licheepi-zero{,-dock}.dtb` | 设备树 |
+| `sun8i-v3s-licheepi-zero{,-dock,-dock-leds}.dtb` | 设备树 |
 | `boot.vfat` / `rootfs.ext4` | boot 分区与根文件系统 |
-| `boot.scr` | U-Boot 启动脚本（加载 dock DTB） |
+| `boot.scr` | U-Boot 启动脚本（加载 dock-leds DTB） |
 
 ## 烧录
 
@@ -126,6 +126,16 @@ sudo dd if=output-licheepi/images/sdcard.img of=/dev/rdiskN bs=4m
 也可使用 balenaEtcher 等工具。
 
 ## 首次启动与登录
+
+### 板载 RGB 状态灯
+
+启动使用 `sun8i-v3s-licheepi-zero-dock-leds.dtb`，重新启用板载 PG0/PG1/PG2 RGB。Dock 的 MMC1 使用同一组 PG0~PG5，因此 **MMC1 被禁用**，`/dev/mmcblk1` 不再出现。
+
+- 绿色 PG0：`heartbeat`，系统存活，闪烁频率随负载变化
+- 蓝色 PG1：`disk-activity`，SD 卡/根文件系统 I/O
+- 红色 PG2：`panic`，内核 panic 时点亮
+
+对应 `/sys/class/leds/licheepi:{green,blue,red}:usr`；可用 trigger 可查看 `cat /sys/class/leds/licheepi:green:usr/trigger`，重启后仍按 DTS 默认值启动。
 
 ### USB 复合设备（串口 + 网卡 + SMB 文件访问）
 
@@ -166,7 +176,7 @@ ssh root@<IP>
 
 密码同样是 `licheepi`。**登录后请立即执行 `passwd` 修改**。
 
-以太网口位于 LicheePi Zero Dock（RJ45）；`boot.cmd` 固定加载 `sun8i-v3s-licheepi-zero-dock.dtb`，其中 EMAC 已启用。基础板没有 RJ45，需要 Dock 或自行引出 PHY。
+以太网口位于 LicheePi Zero Dock（RJ45）；`boot.cmd` 固定加载 `sun8i-v3s-licheepi-zero-dock-leds.dtb`，其中 EMAC 与 RGB 状态灯已启用、MMC1 已禁用。基础板没有 RJ45，需要 Dock 或自行引出 PHY。
 
 ## 预装工具
 
@@ -192,6 +202,8 @@ ssh root@<IP>
 
 - `configs/sipeed_licheepi_zero_defconfig`：板级配置，包含内部工具链、latest 内核/U-Boot、USB gadget、Dropbear、SMB/DHCP 服务、root 密码（明文，仅开发板使用）。
 - `board/sipeed/licheepi_zero/linux-gadget.config`：内核 fragment，启用 USB configfs composite（CDC NCM + CDC ACM）与 ksmbd SMB3 server。
+- `board/sipeed/licheepi_zero/linux-led.config`：内核 fragment，启用 GPIO LED、heartbeat/disk-activity/panic trigger。
+- `board/sipeed/licheepi_zero/linux-dts/allwinner/sun8i-v3s-licheepi-zero-dock-leds.dts`：在 Dock DTS 上启用 RGB 状态灯并禁用 MMC1。
 - `board/sipeed/licheepi_zero/post-build.sh`：向 `/etc/inittab` 追加 `ttyGS0` getty，并给 `usb0` 配置静态地址。
 - `board/sipeed/licheepi_zero/rootfs-overlay/`：首次启动扩容、USB gadget、ksmbd 配置/启动脚本与 `usb0` DHCP 配置。
 - 无 board patch 目录；内核/U-Boot 哈希来自 `linux/<版本>/`、`package/linux-headers/<版本>/` 与 `boot/uboot/uboot.hash`，`BR2_DOWNLOAD_FORCE_CHECK_HASHES=y` 仍然生效。
