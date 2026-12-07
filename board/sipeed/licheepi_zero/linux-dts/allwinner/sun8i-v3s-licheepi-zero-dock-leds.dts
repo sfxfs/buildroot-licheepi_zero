@@ -26,6 +26,12 @@
 	};
 };
 
+&pio {
+	vcc-pb-supply = <&reg_vcc3v3>;
+	vcc-pf-supply = <&reg_vcc3v3>;
+	vcc-pg-supply = <&reg_vcc3v3>;
+};
+
 &mmc1 {
 	status = "disabled";
 };
