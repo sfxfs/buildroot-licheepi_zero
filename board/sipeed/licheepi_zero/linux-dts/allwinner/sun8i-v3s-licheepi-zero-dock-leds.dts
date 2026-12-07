@@ -11,8 +11,6 @@
 / {
 	leds {
 		status = "okay";
-		pinctrl-names = "default";
-		pinctrl-0 = <&leds_pins>;
 
 		green_led {
 			linux,default-trigger = "heartbeat";
@@ -25,14 +23,6 @@
 		red_led {
 			linux,default-trigger = "panic";
 		};
-	};
-};
-
-&pio {
-	leds_pins: leds-pins {
-		pins = "PG0", "PG1", "PG2";
-		function = "gpio_out";
-		bias-pull-up;
 	};
 };
 
